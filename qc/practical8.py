@@ -1,106 +1,209 @@
 from qiskit import QuantumCircuit
-from qiskit.quantum_info import DensityMatrix, Kraus, state_fidelity, purity, entropy
 import numpy as np
-import matplotlib.pyplot as plt
 
-# Create initial quantum state
+from qiskit.quantum_info import (
+    DensityMatrix,
+    Kraus,
+    state_fidelity,
+    purity,
+    entropy
+)
+
+
+# STEP 2: DEFINE IDENTITY AND PAULI MATRICES
+
+I = np.array([
+    [1, 0],
+    [0, 1]
+], dtype=complex)
+
+X = np.array([
+    [0, 1],
+    [1, 0]
+], dtype=complex)
+
+Z = np.array([
+    [1, 0],
+    [0, -1]
+], dtype=complex)
+
+
+# STEP 3: DEFINE BIT-FLIP CHANNEL
+
+def bit_flip_channel(p: float) -> Kraus:
+    """
+    Bit-Flip Channel:
+    E(rho) = (1-p)rho + pXrhoX
+    """
+
+    E0 = np.sqrt(1 - p) * I
+    E1 = np.sqrt(p) * X
+
+    return Kraus([E0, E1])
+
+
+# STEP 4: DEFINE PHASE-FLIP CHANNEL
+
+def phase_flip_channel(p: float) -> Kraus:
+    """
+    Phase-Flip Channel:
+    E(rho) = (1-p)rho + pZrhoZ
+    """
+
+    E0 = np.sqrt(1 - p) * I
+    E1 = np.sqrt(p) * Z
+
+    return Kraus([E0, E1])
+
+
+# STEP 5: DEFINE AMPLITUDE DAMPING CHANNEL
+
+def amplitude_damping_channel(gamma: float) -> Kraus:
+    """
+    Amplitude Damping Channel:
+    Represents energy loss from |1> to |0>.
+    """
+
+    E0 = np.array([
+        [1, 0],
+        [0, np.sqrt(1 - gamma)]
+    ], dtype=complex)
+
+    E1 = np.array([
+        [0, np.sqrt(gamma)],
+        [0, 0]
+    ], dtype=complex)
+
+    return Kraus([E0, E1])
+
+
+# STEP 6: PREPARE INITIAL QUANTUM STATE
+
 qc = QuantumCircuit(1)
+
+# Apply Hadamard gate
 qc.h(0)
+
+print("INITIAL QUANTUM CIRCUIT:")
+print(qc.draw())
+
+# Convert circuit into density matrix
 rho0 = DensityMatrix.from_instruction(qc)
 
-# Bit Flip Channel
-def bit_flip(p):
-    return Kraus([
-        np.sqrt(1 - p) * np.eye(2),
-        np.sqrt(p) * np.array([[0, 1], [1, 0]])
-    ])
+print("\nINITIAL DENSITY MATRIX:")
+print(rho0)
 
-# Phase Flip Channel
-def phase_flip(p):
-    return Kraus([
-        np.sqrt(1 - p) * np.eye(2),
-        np.sqrt(p) * np.array([[1, 0], [0, -1]])
-    ])
 
-# Amplitude Damping Channel
-def amplitude_damping(gamma):
-    return Kraus([
-        np.array([[1, 0], [0, np.sqrt(1 - gamma)]]),
-        np.array([[0, np.sqrt(gamma)], [0, 0]])
-    ])
+# STEP 7: CALCULATE INITIAL PURITY AND ENTROPY
 
-# Define only three noise channels
+initial_purity = purity(rho0)
+initial_entropy = entropy(rho0, base=2)
+
+print("\nINITIAL STATE PROPERTIES:")
+print("Initial Purity:", round(float(np.real(initial_purity)), 4))
+print("Initial Entropy:", round(float(np.real(initial_entropy)), 4))
+
+
+# STEP 8: DEFINE NOISE LEVELS
+
+noise_levels = [0.00, 0.25, 0.50, 0.75, 1.00]
+
+
+# STEP 9: DEFINE THE THREE NOISE CHANNELS
+
 channels = {
-    "Bit Flip": bit_flip,
-    "Phase Flip": phase_flip,
-    "Amplitude Damping": amplitude_damping
+    "Bit-Flip": bit_flip_channel,
+    "Phase-Flip": phase_flip_channel,
+    "Amplitude Damping": amplitude_damping_channel
 }
 
-# Noise levels
-noise_levels = [0.00, 0.25, 0.50, 0.75, 1.00]
+
+# STEP 10: APPLY NOISE CHANNELS AND CALCULATE METRICS
 
 results = {}
 
-print("Initial Density Matrix:")
-print(rho0.data)
+for channel_name, channel_function in channels.items():
 
-print("Initial Purity:", round(purity(rho0).real, 4))
-print("Initial Entropy:", round(entropy(rho0, base=2).real, 4))
+    print("\n==========================================")
+    print("NOISE CHANNEL:", channel_name)
+    print("==========================================")
 
-# Apply noise channels
-for name, channel_function in channels.items():
-
-    results[name] = {
-        "Fidelity": [],
-        "Purity": [],
-        "Entropy": []
-    }
-
-    print("\n" + "=" * 50)
-    print(name, "CHANNEL")
-    print("=" * 50)
+    results[channel_name] = []
 
     for p in noise_levels:
 
+        # Create noise channel
         channel = channel_function(p)
+
+        # Evolve the initial density matrix
         rho_final = rho0.evolve(channel)
 
-        fidelity = state_fidelity(rho0, rho_final).real
-        state_purity = purity(rho_final).real
-        state_entropy = entropy(rho_final, base=2).real
+        # Calculate fidelity
+        fidelity_value = state_fidelity(rho0, rho_final)
 
-        results[name]["Fidelity"].append(fidelity)
-        results[name]["Purity"].append(state_purity)
-        results[name]["Entropy"].append(state_entropy)
+        # Calculate purity
+        purity_value = purity(rho_final)
 
+        # Calculate von Neumann entropy
+        entropy_value = entropy(rho_final, base=2)
+
+        # Store results
+        results[channel_name].append({
+            "Noise": p,
+            "Fidelity": fidelity_value,
+            "Purity": purity_value,
+            "Entropy": entropy_value
+        })
+
+        # Display results
         print("\nNoise Level:", p)
-        print("Fidelity:", round(fidelity, 4))
-        print("Purity:", round(state_purity, 4))
-        print("Entropy:", round(state_entropy, 4))
+        print("Final Density Matrix:")
+        print(np.round(rho_final.data, 4))
 
-        if p == 1.00:
-            print("\nDensity Matrix at Maximum Noise:")
-            print(np.round(rho_final.data, 4))
+        print("Fidelity:", round(float(np.real(fidelity_value)), 4))
+        print("Purity:", round(float(np.real(purity_value)), 4))
+        print("Entropy:", round(float(np.real(entropy_value)), 4))
 
-# Plot graphs
-metrics = ["Fidelity", "Purity", "Entropy"]
 
-for metric in metrics:
+# STEP 11: DISPLAY FINAL DENSITY MATRICES
+# AT MAXIMUM NOISE LEVEL (1.00)
 
-    plt.figure(figsize=(8, 5))
+print("\n\n========== MAXIMUM NOISE ANALYSIS ==========")
 
-    for name in channels:
-        plt.plot(
-            noise_levels,
-            results[name][metric],
-            marker='o',
-            label=name
+for channel_name, channel_function in channels.items():
+
+    channel = channel_function(1.00)
+
+    rho_final = rho0.evolve(channel)
+
+    print("\nChannel:", channel_name)
+    print("Density Matrix at Noise Level 1.00:")
+    print(np.round(rho_final.data, 4))
+
+
+# STEP 12: DISPLAY SUMMARY TABLE
+
+print("\n\n========== SUMMARY OF RESULTS ==========")
+
+for channel_name, records in results.items():
+
+    print("\nChannel:", channel_name)
+    print("-" * 65)
+
+    print(
+        f"{'Noise':<12}"
+        f"{'Fidelity':<15}"
+        f"{'Purity':<15}"
+        f"{'Entropy':<15}"
+    )
+
+    print("-" * 65)
+
+    for row in records:
+
+        print(
+            f"{row['Noise']:<12.2f}"
+            f"{row['Fidelity']:<15.4f}"
+            f"{row['Purity']:<15.4f}"
+            f"{row['Entropy']:<15.4f}"
         )
-
-    plt.xlabel('Noise Parameter')
-    plt.ylabel(metric)
-    plt.title(metric + " vs Noise Level")
-    plt.xticks(noise_levels)
-    plt.grid(True)
-    plt.legend()
-    plt.show()
